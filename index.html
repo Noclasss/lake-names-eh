@@ -40,6 +40,11 @@ svg{display:block;width:100%;height:auto;max-height:calc(100vh - 220px)}
 .row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:center;background:var(--panel);border-radius:10px;padding:8px 12px}
 .row a{color:var(--ink)}
 .row .ok{color:var(--ok)}.row .no{color:var(--acc)}
+#post{margin:14px 0 0;display:grid;gap:6px;max-width:520px}
+#post[hidden]{display:none}
+#post label{font-weight:600}
+#post input{flex:1;font:16px Rubik,system-ui,sans-serif;min-height:48px;padding:0 12px;border-radius:10px;border:2px solid var(--soft);background:var(--panel);color:var(--ink)}
+#post input:focus-visible{outline:3px solid var(--guess);outline-offset:2px}
 #board{margin:20px 0 8px}
 #board h2{font-size:clamp(22px,3vw,30px);line-height:1.1;margin:0 0 4px}
 #lb{list-style:none;padding:0;margin:10px 0;display:grid;gap:6px;max-width:640px}
@@ -81,15 +86,20 @@ footer a{color:var(--soft)}
     <h2 id="total"></h2>
     <p id="best" class="meta"></p>
     <div class="btns"><button id="again">Play again</button><button id="copy" class="alt">Copy score</button></div>
+    <form id="post" hidden>
+      <label for="pname">Your name for the leaderboard</label>
+      <div class="btns"><input id="pname" maxlength="24" required autocomplete="nickname"><button>Post score</button></div>
+    </form>
     <div class="rows" id="rows"></div>
   </section>
   <section id="board">
-    <h2>Office leaderboard</h2>
+    <h2>Leaderboard</h2>
     <p class="meta" id="lbmsg">Loading the leaderboard…</p>
     <ol id="lb"></ol>
-    <p class="meta">Best game per person; ties go to whoever got there first. Finishing a game puts your name and best score here for everyone who can open this page.</p>
+    <p class="meta" id="lbnote">Best game per person; ties go to whoever got there first. Finishing a game puts your name and best score here for everyone who can open this page.</p>
   </section>
 </main>
+<script src="firebase-config.js"></script>
 <footer>
   Every real lake is an official name in Natural Resources Canada's Canadian Geographical Names Database (checked December 2026). Every fake was checked against the same database and matches no place in Canada. Where several real lakes share a name, the map shows one of them. Keys: R for real, F for fake, Enter for next.
 </footer>
@@ -123,7 +133,7 @@ function start() {
   const reals = shuffle(LAKES.slice()), fakes = shuffle(FAKES.slice());
   // each name is a coin flip between real and fake
   game = Array.from({length: ROUNDS}, () => Math.random() < 0.5 ? {l: reals.pop()} : {fake: fakes.pop()});
-  i = 0; score = 0;
+  i = 0; score = 0; $('post').hidden = true;
   $('play').style.display = ''; $('end').style.display = 'none';
   show();
 }
@@ -173,7 +183,7 @@ function end() {
       ? `<a href="https://geogratis.gc.ca/services/geoname/en/geonames/${esc(g.l[0])}.html">${esc(g.l[1])}</a>: real, ${esc(PROV[g.l[2]])}`
       : `${esc(g.fake)}: fake`}</span><span class="${g.right ? 'ok' : 'no'}">${g.right ? 'You got it' : 'You missed it'}</span></div>`).join('');
   $('again').focus();
-  save(score);
+  onGameEnd(score);
 }
 
 $('btns').addEventListener('click', e => {
@@ -193,49 +203,98 @@ $('copy').addEventListener('click', async () => {
   setTimeout(() => $('copy').textContent = 'Copy score', 1800);
 });
 
-// Office leaderboard (Claude page only): one doc per person at scores/<their id>, holding their best.
-let db = null, user = null, me = null, lb = [], lbTimer, lbGen = 0;
+// Leaderboard. On the Claude page it uses Claude's shared db (names come from Claude accounts).
+// On GitHub Pages it uses Firebase when firebase-config.js is filled in (players type a name).
+let mode = null, me = null, user = null, lb = [], lbTimer, lbGen = 0, saveScore = null, lastScore = 0;
 const lbMsg = s => { $('lbmsg').textContent = s; };
 const saveMsg = s => { $('best').textContent += ' ' + s; };
+const fail = msg => () => { clearTimeout(lbTimer); lbMsg(msg); };
 const ready = (async () => {
-  if (!window.claude?.use) { $('board').style.display = 'none'; return; }
+  const cfg = window.FIREBASE_CONFIG;
+  if (window.claude?.use) mode = 'claude';
+  else if (cfg?.apiKey && !cfg.apiKey.startsWith('PASTE')) mode = 'fb';
+  else { $('board').style.display = 'none'; return; }
   lbTimer = setTimeout(() => lbMsg("Can't reach the leaderboard yet. Your game still works."), 10000);
+  try { await (mode === 'claude' ? claudeBoard() : firebaseBoard(cfg)); }
+  catch (e) { saveScore = null; fail("Couldn't load the leaderboard. Your game still works.")(); }
+})();
+
+async function claudeBoard() {
+  let db;
   [db, user] = await Promise.all([claude.use('db'), claude.use('user')]);
-  if (!db || !user) { clearTimeout(lbTimer); return lbMsg('Sign in to Claude to see and join the office leaderboard.'); }
+  if (!db || !user) { clearTimeout(lbTimer); return lbMsg('Sign in to Claude to see and join the leaderboard.'); }
   me = await user.id();
   db.collection('scores').orderBy('best', 'desc').limit(50).onSnapshot(s => {
     if (!s.metadata.fromCache) clearTimeout(lbTimer);
     lb = s.docs.map(d => ({id: d.id, best: d.data().best, at: d.data().at}));
     renderLb();
-  }, () => { clearTimeout(lbTimer); lbMsg("Couldn't load the leaderboard."); });
-})();
+  }, fail("Couldn't load the leaderboard."));
+  saveScore = async s => {
+    const ref = db.doc('scores/' + me), snap = await ref.get();
+    const old = snap.exists && Number.isInteger(snap.data().best) && snap.data().best <= ROUNDS ? snap.data().best : -1;
+    if (s <= old) return `Your best on the leaderboard is still ${old}.`;
+    await ref.set({best: s, at: Date.now()});
+    return 'New best saved to the leaderboard.';
+  };
+}
+
+async function firebaseBoard(cfg) {
+  const V = 'https://www.gstatic.com/firebasejs/13.4.0/firebase-';
+  const [{initializeApp}, {getAuth, signInAnonymously}, fs] = await Promise.all(['app', 'auth', 'firestore'].map(m => import(V + m + '.js')));
+  const app = initializeApp(cfg), fdb = fs.getFirestore(app);
+  $('lbnote').textContent = 'Best game per player on each browser; ties go to whoever got there first. Names and scores you post can be seen by anyone with the link.';
+  fs.onSnapshot(fs.query(fs.collection(fdb, 'scores'), fs.orderBy('best', 'desc'), fs.limit(50)), s => {
+    clearTimeout(lbTimer);
+    lb = s.docs.map(d => { const x = d.data(); return {id: d.id, name: x.name, best: x.best, at: x.at?.toMillis?.()}; });
+    renderLb();
+  }, fail("Couldn't load the leaderboard."));
+  me = (await signInAnonymously(getAuth(app))).user.uid;
+  renderLb();
+  saveScore = async (s, name) => {
+    const ref = fs.doc(fdb, 'scores', me), snap = await fs.getDoc(ref), o = snap.exists() ? snap.data() : null;
+    const old = o && Number.isInteger(o.best) ? o.best : -1;
+    if (s <= old && o.name === name) return `Your best on the leaderboard is still ${old}.`;
+    // the rules refuse a lower best, so keep the old one when only the name changes
+    await fs.setDoc(ref, {name, best: Math.max(s, old), at: fs.serverTimestamp()});
+    return s > old ? 'New best posted to the leaderboard.' : `Name updated. Your best is still ${old}.`;
+  };
+}
 
 async function renderLb() {
   const gen = ++lbGen;
-  // shared data is untrusted: keep only sane scores
-  const rows = lb.filter(r => Number.isInteger(r.best) && r.best >= 0 && r.best <= ROUNDS)
+  // shared data is untrusted: keep only sane entries
+  const rows = lb.filter(r => Number.isInteger(r.best) && r.best >= 0 && r.best <= ROUNDS && (mode !== 'fb' || typeof r.name === 'string'))
     .sort((a, b) => b.best - a.best || (+a.at || 0) - (+b.at || 0)).slice(0, 25);
   let ps = {};
-  try { ps = await user.profiles(rows.map(r => r.id)); } catch (e) {}
+  if (mode === 'claude') try { ps = await user.profiles(rows.map(r => r.id)); } catch (e) {}
   if (gen !== lbGen) return;
   lbMsg(rows.length ? '' : 'No scores yet. Finish a game to be first on the board.');
-  $('lb').innerHTML = rows.map((r, k) => `<li class="${r.id === me ? 'me' : ''}"><span>${k+1}</span><span>${esc(ps[r.id]?.name || 'Someone')}${r.id === me ? ' (you)' : ''}</span><b>${r.best} / ${ROUNDS}</b></li>`).join('');
+  $('lb').innerHTML = rows.map((r, k) => `<li class="${r.id === me ? 'me' : ''}"><span>${k+1}</span><span>${esc(mode === 'fb' ? r.name.slice(0, 24) : ps[r.id]?.name || 'Someone')}${r.id === me ? ' (you)' : ''}</span><b>${r.best} / ${ROUNDS}</b></li>`).join('');
 }
 
-async function save(s) {
+async function onGameEnd(s) {
+  lastScore = s;
   await ready;
-  if (!db || !me) return;
-  const ref = db.doc('scores/' + me);
-  try {
-    const snap = await ref.get();
-    const old = snap.exists && Number.isInteger(snap.data().best) && snap.data().best <= ROUNDS ? snap.data().best : -1;
-    if (s <= old) return saveMsg(`Your office best is still ${old}.`);
-    await ref.set({best: s, at: Date.now()});
-    saveMsg('New office best saved to the leaderboard.');
-  } catch (e) {
-    saveMsg(e?.code === 'invalid_argument' ? 'You have view-only access, so your score was not saved.' : "Couldn't save your score. Try another game.");
-  }
+  if (!saveScore) return;
+  if (mode === 'claude') return post();
+  let n = '';
+  try { n = localStorage.getItem('lakeName') || ''; } catch (e) {}
+  $('pname').value = n; $('post').hidden = false;
 }
+
+async function post(name) {
+  try { saveMsg(await saveScore(lastScore, name)); }
+  catch (e) { saveMsg(e?.code === 'invalid_argument' ? 'You have view-only access, so your score was not saved.' : "Couldn't save your score. Try another game."); }
+}
+
+$('post').addEventListener('submit', e => {
+  e.preventDefault();
+  const name = $('pname').value.trim().slice(0, 24);
+  if (!name) return;
+  try { localStorage.setItem('lakeName', name); } catch (err) {}
+  $('post').hidden = true;
+  post(name);
+});
 
 start();
 }

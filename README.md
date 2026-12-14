@@ -18,4 +18,15 @@ Play: open `index.html`, or the GitHub Pages site for this repo.
 
 ## Leaderboard
 
-The office leaderboard only works when the game is opened as its shared Claude page. On GitHub Pages it's hidden, and each player's best score is kept on their own device.
+On the shared Claude page, the leaderboard uses Claude accounts. On GitHub Pages it uses Firebase (below); until Firebase is set up, the leaderboard is hidden there.
+
+## Firebase leaderboard (GitHub Pages)
+
+The GitHub Pages copy can show a public leaderboard using Firebase:
+
+1. Create a Firebase project, then add a **Web app** to it.
+2. **Build > Authentication > Get started > Sign-in method:** turn on **Anonymous**.
+3. **Build > Firestore Database > Create database** (production mode), then paste `firestore.rules` into its **Rules** tab and publish.
+4. Copy the web app's config into `firebase-config.js` and push.
+
+Players type a name after each game to post it. Each browser has one entry, which only that browser can update. The rules allow only scores from 0 to 10 and names up to 24 characters, never lower a saved best, and block deleting entries. To remove an entry, delete it in the Firebase console. Anyone with the link can see the board, and a determined player could still post a fake score from a new browser.
