@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lake Names, Eh?</title>
+<meta name="claude:search" content="A real-or-fake guessing game about oddly named Canadian lakes, such as Man Drowned Himself Lake and Stupid Lake, mixed with made-up names. For each name the player picks Real or Fake; real lakes are then shown with a pin on a map of Canada's provinces. Ten names a game, with an office leaderboard and a copyable score. Similar to a pub quiz or true-or-false trivia game.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#0f3a4d,#0a2532);--land:light-dark(#e4ead8,#c9d4bd);--edge:light-dark(#ffffff,#0a2532);--ink:#fff;--soft:light-dark(#b9d3dd,#9fbfcc);--acc:#ff5a3c;--guess:#ffd23f;--ok:#7ee08a;--panel:light-dark(#174d63,#123c4e)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Rubik,system-ui,sans-serif;overflow-x:clip;min-height:100vh}
+header,main,footer{max-width:1240px;margin:0 auto;padding:0 16px}
+header{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 16px;padding-top:14px}
+h1{font-size:clamp(28px,5vw,44px);line-height:1.05;margin:0;font-weight:800}
+.meta{color:var(--soft);font-size:15px}
+#card{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;background:var(--panel);border-radius:14px;padding:14px 18px;margin:12px 0}
+#ask{color:var(--soft);margin:0}
+#name{font-size:clamp(26px,4.6vw,42px);font-weight:800;line-height:1.1;margin:0}
+#hint{margin:4px 0 0;font-size:17px}
+#hint b.ok{color:var(--ok)}#hint b.no{color:var(--acc)}
+.btns{display:flex;flex-wrap:wrap;gap:10px}
+button{font:600 17px Rubik,system-ui,sans-serif;min-height:48px;min-width:110px;padding:0 20px;border:0;border-radius:10px;background:var(--acc);color:#fff;cursor:pointer}
+button.real{background:var(--ok);color:#0a2532}
+button.alt{background:transparent;color:var(--ink);box-shadow:inset 0 0 0 2px var(--soft)}
+button:focus-visible{outline:3px solid var(--guess);outline-offset:2px}
+#mapwrap{position:relative}
+svg{display:block;width:100%;height:auto;max-height:calc(100vh - 220px)}
+#provs path{fill:var(--land);stroke:var(--edge);stroke-width:5;stroke-linejoin:round}
+.pin{stroke:#0a2532;stroke-width:6;fill:var(--acc)}
+.ring{fill:none;stroke:var(--acc);stroke-width:8}
+.lbl{font:600 110px Rubik,sans-serif;fill:#0a2532;paint-order:stroke;stroke:#fff;stroke-width:18}
+#nowhere{position:absolute;inset:0;display:none;place-items:center;text-align:center;font-size:clamp(20px,3.4vw,30px);font-weight:800;color:#0a2532;pointer-events:none}
+#nowhere span{background:var(--guess);padding:8px 18px;border-radius:10px}
+#end{display:none;padding:8px 0 8px}
+#end h2{font-size:clamp(26px,4vw,38px);line-height:1.1;margin:6px 0}
+.rows{display:grid;gap:6px;margin:14px 0}
+.row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:center;background:var(--panel);border-radius:10px;padding:8px 12px}
+.row a{color:var(--ink)}
+.row .ok{color:var(--ok)}.row .no{color:var(--acc)}
+#board{margin:20px 0 8px}
+#board h2{font-size:clamp(22px,3vw,30px);line-height:1.1;margin:0 0 4px}
+#lb{list-style:none;padding:0;margin:10px 0;display:grid;gap:6px;max-width:640px}
+#lb li{display:grid;grid-template-columns:2.2em minmax(0,1fr) auto;gap:10px;align-items:center;background:var(--panel);border-radius:10px;padding:8px 12px}
+#lb li span:first-child{color:var(--soft);font-weight:600}
+#lb li.me{box-shadow:inset 0 0 0 2px var(--guess)}
+#lb b{color:var(--guess)}
+footer{color:var(--soft);font-size:13px;padding-bottom:20px}
+footer a{color:var(--soft)}
+</style>
+</head>
+<body>
+<header>
+  <h1>Lake Names, Eh?</h1>
+  <span class="meta" id="meta">Name 1 of 10 · 0 right</span>
+</header>
+<main>
+  <section id="play">
+    <div id="card">
+      <div>
+        <p id="ask">Real Canadian lake, or made up?</p>
+        <p id="name">Loading…</p>
+        <p id="hint" aria-live="polite"></p>
+      </div>
+      <div class="btns" id="btns">
+        <button class="real" id="bReal">Real</button>
+        <button id="bFake">Fake</button>
+      </div>
+    </div>
+    <div id="mapwrap">
+      <svg id="map" viewBox="__VIEWBOX__" role="img" aria-label="Map of Canada">
+        <g id="provs">__PROVS__</g>
+        <g id="marks"></g>
+      </svg>
+      <div id="nowhere"><span>Nowhere. We made this one up.</span></div>
+    </div>
+  </section>
+  <section id="end" aria-live="polite">
+    <h2 id="total"></h2>
+    <p id="best" class="meta"></p>
+    <div class="btns"><button id="again">Play again</button><button id="copy" class="alt">Copy score</button></div>
+    <div class="rows" id="rows"></div>
+  </section>
+  <section id="board">
+    <h2>Office leaderboard</h2>
+    <p class="meta" id="lbmsg">Loading the leaderboard…</p>
+    <ol id="lb"></ol>
+    <p class="meta">Best game per person; ties go to whoever got there first. Finishing a game puts your name and best score here for everyone who can open this page.</p>
+  </section>
+</main>
+<footer>
+  Every real lake is an official name in Natural Resources Canada's Canadian Geographical Names Database (checked December 2026). Every fake was checked against the same database and matches no place in Canada. Where several real lakes share a name, the map shows one of them. Keys: R for real, F for fake, Enter for next.
+</footer>
+<script>
+{
+const LAKES = __LAKES__; // [id, name, province code, lat, lon, name used by more than one lake]
+const FAKES = __FAKES__;
+const PROV = {10:'Newfoundland and Labrador',11:'Prince Edward Island',12:'Nova Scotia',13:'New Brunswick',24:'Quebec',35:'Ontario',46:'Manitoba',47:'Saskatchewan',48:'Alberta',59:'British Columbia',60:'Yukon',61:'Northwest Territories',62:'Nunavut'};
+const ROUNDS = 10;
+// Lambert conformal conic, same constants as build.mjs
+const D = Math.PI/180, R = 6371, p1 = 49*D, p2 = 77*D, l0 = -91.87*D, f0 = 63.39*D;
+const t = p => Math.tan(Math.PI/4 + p/2);
+const n = Math.log(Math.cos(p1)/Math.cos(p2)) / Math.log(t(p2)/t(p1));
+const F = Math.cos(p1) * t(p1)**n / n, r0 = F / t(f0)**n;
+const fwd = (lat, lon) => { const r = F / t(lat*D)**n, a = n*(lon*D - l0); return [R*r*Math.sin(a), -R*(r0 - r*Math.cos(a))]; };
+
+const $ = id => document.getElementById(id);
+const marks = $('marks'), NS = 'http://www.w3.org/2000/svg';
+const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const shuffle = a => { for (let k = a.length - 1; k > 0; k--) { const j = Math.floor(Math.random()*(k+1)); [a[k], a[j]] = [a[j], a[k]]; } return a; };
+let game, i, done, score;
+
+function el(tag, attrs, text) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (text) e.textContent = text;
+  return marks.appendChild(e);
+}
+
+function start() {
+  const reals = shuffle(LAKES.slice()), fakes = shuffle(FAKES.slice());
+  // each name is a coin flip between real and fake
+  game = Array.from({length: ROUNDS}, () => Math.random() < 0.5 ? {l: reals.pop()} : {fake: fakes.pop()});
+  i = 0; score = 0;
+  $('play').style.display = ''; $('end').style.display = 'none';
+  show();
+}
+
+function show() {
+  done = false; marks.textContent = ''; $('nowhere').style.display = 'none';
+  const g = game[i];
+  $('name').textContent = g.l ? g.l[1] : g.fake;
+  $('hint').textContent = '';
+  $('btns').innerHTML = '<button class="real" id="bReal">Real</button><button id="bFake">Fake</button>';
+  $('meta').textContent = `Name ${i+1} of ${ROUNDS} · ${score} right`;
+  $('bReal').focus();
+}
+
+function answer(saysReal) {
+  if (done) return;
+  done = true;
+  const g = game[i], real = !!g.l;
+  g.right = saysReal === real; if (g.right) score++;
+  let msg = `<b class="${g.right ? 'ok' : 'no'}">${g.right ? 'Right!' : 'Nope.'}</b> `;
+  if (real) {
+    const [, , pr, lat, lon, multi] = g.l, [x, y] = fwd(lat, lon), east = x > 1500;
+    el('circle', {class:'ring', cx:x, cy:y, r:130});
+    el('circle', {class:'pin', cx:x, cy:y, r:42});
+    el('text', {class:'lbl', x: east ? x - 160 : x + 160, y: y + 38, 'text-anchor': east ? 'end' : 'start'}, g.l[1]);
+    msg += `It's real, in ${PROV[pr]}.` + (multi ? ' More than one lake has this name; this is one of them.' : '');
+  } else {
+    $('nowhere').style.display = 'grid';
+    msg += "It's made up. No place in Canada has that name.";
+  }
+  $('hint').innerHTML = msg;
+  $('btns').innerHTML = `<button id="next">${i+1 < ROUNDS ? 'Next name' : 'See results'}</button>`;
+  $('meta').textContent = `Name ${i+1} of ${ROUNDS} · ${score} right`;
+  $('next').focus();
+}
+
+function next() { if (!done) return; if (++i < ROUNDS) show(); else end(); }
+
+function end() {
+  $('play').style.display = 'none'; $('end').style.display = 'block';
+  let best = 0;
+  try { best = +localStorage.getItem('lakeRFBest') || 0; if (score > best) localStorage.setItem('lakeRFBest', score); } catch (e) {}
+  $('total').textContent = `${score} of ${ROUNDS} right`;
+  $('best').textContent = score > best ? (best ? `New personal best (old best ${best}).` : 'Your first game on this device.') : `Your best on this device: ${best}.`;
+  $('meta').textContent = `Final: ${score} of ${ROUNDS}`;
+  $('rows').innerHTML = game.map(g => `<div class="row"><span>${g.l
+      ? `<a href="https://geogratis.gc.ca/services/geoname/en/geonames/${esc(g.l[0])}.html">${esc(g.l[1])}</a>: real, ${esc(PROV[g.l[2]])}`
+      : `${esc(g.fake)}: fake`}</span><span class="${g.right ? 'ok' : 'no'}">${g.right ? 'You got it' : 'You missed it'}</span></div>`).join('');
+  $('again').focus();
+  save(score);
+}
+
+$('btns').addEventListener('click', e => {
+  if (e.target.id === 'bReal') answer(true);
+  else if (e.target.id === 'bFake') answer(false);
+  else if (e.target.id === 'next') next();
+});
+document.addEventListener('keydown', e => {
+  if ($('play').style.display === 'none' || e.ctrlKey || e.metaKey || e.altKey) return;
+  const k = e.key.toLowerCase();
+  if (k === 'r') answer(true); else if (k === 'f') answer(false);
+});
+$('again').addEventListener('click', start);
+$('copy').addEventListener('click', async () => {
+  const txt = `Lake Names, Eh? I got ${score}/${ROUNDS} right\n` + game.map(g => `${g.right ? 'Right' : 'Wrong'}: ${g.l ? g.l[1] + ' (real)' : g.fake + ' (fake)'}`).join('\n');
+  try { await navigator.clipboard.writeText(txt); $('copy').textContent = 'Copied'; } catch (e) { $('copy').textContent = 'Copy blocked'; }
+  setTimeout(() => $('copy').textContent = 'Copy score', 1800);
+});
+
+// Office leaderboard (Claude page only): one doc per person at scores/<their id>, holding their best.
+let db = null, user = null, me = null, lb = [], lbTimer, lbGen = 0;
+const lbMsg = s => { $('lbmsg').textContent = s; };
+const saveMsg = s => { $('best').textContent += ' ' + s; };
+const ready = (async () => {
+  if (!window.claude?.use) { $('board').style.display = 'none'; return; }
+  lbTimer = setTimeout(() => lbMsg("Can't reach the leaderboard yet. Your game still works."), 10000);
+  [db, user] = await Promise.all([claude.use('db'), claude.use('user')]);
+  if (!db || !user) { clearTimeout(lbTimer); return lbMsg('Sign in to Claude to see and join the office leaderboard.'); }
+  me = await user.id();
+  db.collection('scores').orderBy('best', 'desc').limit(50).onSnapshot(s => {
+    if (!s.metadata.fromCache) clearTimeout(lbTimer);
+    lb = s.docs.map(d => ({id: d.id, best: d.data().best, at: d.data().at}));
+    renderLb();
+  }, () => { clearTimeout(lbTimer); lbMsg("Couldn't load the leaderboard."); });
+})();
+
+async function renderLb() {
+  const gen = ++lbGen;
+  // shared data is untrusted: keep only sane scores
+  const rows = lb.filter(r => Number.isInteger(r.best) && r.best >= 0 && r.best <= ROUNDS)
+    .sort((a, b) => b.best - a.best || (+a.at || 0) - (+b.at || 0)).slice(0, 25);
+  let ps = {};
+  try { ps = await user.profiles(rows.map(r => r.id)); } catch (e) {}
+  if (gen !== lbGen) return;
+  lbMsg(rows.length ? '' : 'No scores yet. Finish a game to be first on the board.');
+  $('lb').innerHTML = rows.map((r, k) => `<li class="${r.id === me ? 'me' : ''}"><span>${k+1}</span><span>${esc(ps[r.id]?.name || 'Someone')}${r.id === me ? ' (you)' : ''}</span><b>${r.best} / ${ROUNDS}</b></li>`).join('');
+}
+
+async function save(s) {
+  await ready;
+  if (!db || !me) return;
+  const ref = db.doc('scores/' + me);
+  try {
+    const snap = await ref.get();
+    const old = snap.exists && Number.isInteger(snap.data().best) && snap.data().best <= ROUNDS ? snap.data().best : -1;
+    if (s <= old) return saveMsg(`Your office best is still ${old}.`);
+    await ref.set({best: s, at: Date.now()});
+    saveMsg('New office best saved to the leaderboard.');
+  } catch (e) {
+    saveMsg(e?.code === 'invalid_argument' ? 'You have view-only access, so your score was not saved.' : "Couldn't save your score. Try another game.");
+  }
+}
+
+start();
+}
+</script>
+</body>
+</html>
