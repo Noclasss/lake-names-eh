@@ -131,8 +131,9 @@ function el(tag, attrs, text) {
 
 function start() {
   const reals = shuffle(LAKES.slice()), fakes = shuffle(FAKES.slice());
-  // each name is a coin flip between real and fake
-  game = Array.from({length: ROUNDS}, () => Math.random() < 0.5 ? {l: reals.pop()} : {fake: fakes.pop()});
+  // 4 or 5 real names (40-50%), the rest fake, in random order
+  const nReal = Math.random() < 0.5 ? 4 : 5;
+  game = shuffle(Array.from({length: ROUNDS}, (_, k) => k < nReal ? {l: reals.pop()} : {fake: fakes.pop()}));
   i = 0; score = 0; $('post').hidden = true;
   $('play').style.display = ''; $('end').style.display = 'none';
   show();
