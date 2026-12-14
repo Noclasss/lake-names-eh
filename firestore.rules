@@ -1,12 +1,16 @@
 rules_version = '2';
-// Today's leaderboard for the GitHub Pages version (Firebase project lake-names-eh).
-// Paste into Firebase console > Firestore > Rules and publish.
-// Anyone can read. Each anonymous player writes only their own entry (scores/<their uid>),
+// Daily leaderboards for the GitHub Pages games (Firebase project lake-names-eh):
+// scores = Lake Names, Eh?   ukscores = Rude Britain?
+// Paste into Firebase console > Firestore > Rules and publish. Keep this file the same in both repos.
+// Anyone can read. Each anonymous player writes only their own entry (<board>/<their uid>),
 // once per day: the day can only move forward, and must be about today (any time zone).
 // No deletes. Nothing else in the database is readable or writable.
 service cloud.firestore {
   match /databases/{database}/documents {
-    match /scores/{uid} {
+    match /{board}/{uid} {
+      function isBoard() {
+        return board in ['scores', 'ukscores'];
+      }
       function valid() {
         let d = request.resource.data;
         let p = d.day.split('-');
@@ -19,9 +23,9 @@ service cloud.firestore {
           && request.time > start - duration.value(14, 'h')
           && request.time < start + duration.value(38, 'h');
       }
-      allow read: if true;
-      allow create: if request.auth != null && request.auth.uid == uid && valid();
-      allow update: if request.auth != null && request.auth.uid == uid && valid()
+      allow read: if isBoard();
+      allow create: if isBoard() && request.auth != null && request.auth.uid == uid && valid();
+      allow update: if isBoard() && request.auth != null && request.auth.uid == uid && valid()
         && request.resource.data.day > resource.data.get('day', '');
       allow delete: if false;
     }
