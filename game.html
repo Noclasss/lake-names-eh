@@ -85,7 +85,7 @@ footer a{color:var(--soft)}
   <section id="end" aria-live="polite">
     <h2 id="total"></h2>
     <p id="best" class="meta"></p>
-    <div class="btns"><button id="again">Play again</button><button id="copy" class="alt">Copy score</button></div>
+    <div class="btns"><button id="again">Practice with random names</button><button id="copy" class="alt">Copy score</button></div>
     <form id="post" hidden>
       <label for="pname">Your name for the leaderboard</label>
       <div class="btns"><input id="pname" maxlength="24" required autocomplete="nickname"><button>Post score</button></div>
@@ -93,10 +93,10 @@ footer a{color:var(--soft)}
     <div class="rows" id="rows"></div>
   </section>
   <section id="board">
-    <h2>Leaderboard</h2>
+    <h2>Today's leaderboard</h2>
     <p class="meta" id="lbmsg">Loading the leaderboard…</p>
     <ol id="lb"></ol>
-    <p class="meta" id="lbnote">Best game per person; ties go to whoever got there first. Finishing a game puts your name and best score here for everyone who can open this page.</p>
+    <p class="meta" id="lbnote">Everyone plays the same names today; only your first game of the day counts. Ties go to whoever finished first. Finishing today's game puts your name and score here for everyone who can open this page.</p>
   </section>
 </main>
 <script src="firebase-config.js"></script>
@@ -119,8 +119,14 @@ const fwd = (lat, lon) => { const r = F / t(lat*D)**n, a = n*(lon*D - l0); retur
 const $ = id => document.getElementById(id);
 const marks = $('marks'), NS = 'http://www.w3.org/2000/svg';
 const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
-const shuffle = a => { for (let k = a.length - 1; k > 0; k--) { const j = Math.floor(Math.random()*(k+1)); [a[k], a[j]] = [a[j], a[k]]; } return a; };
-let game, i, done, score;
+const shuffle = (a, rnd = Math.random) => { for (let k = a.length - 1; k > 0; k--) { const j = Math.floor(rnd()*(k+1)); [a[k], a[j]] = [a[j], a[k]]; } return a; };
+// seeded random (mulberry32 on a string hash): the same day gives every device the same names
+const seeded = str => { let a = 0; for (const c of str) a = Math.imul(a ^ c.charCodeAt(0), 2654435761);
+  return () => { a = a + 0x6D2B79F5 | 0; let x = Math.imul(a ^ a >>> 15, 1 | a); x = x + Math.imul(x ^ x >>> 7, 61 | x) ^ x; return ((x ^ x >>> 14) >>> 0) / 4294967296; }; };
+// local date, so a new set starts at the player's own midnight
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const nice = day => new Date(day + 'T12:00').toLocaleDateString(undefined, {weekday: 'long', month: 'long', day: 'numeric'});
+let game, i, done, score, practice, day;
 
 function el(tag, attrs, text) {
   const e = document.createElementNS(NS, tag);
@@ -129,12 +135,15 @@ function el(tag, attrs, text) {
   return marks.appendChild(e);
 }
 
-function start() {
-  const reals = shuffle(LAKES.slice()), fakes = shuffle(FAKES.slice());
+function start(isPractice) {
+  practice = isPractice; day = today();
+  const rnd = practice ? Math.random : seeded('lakes-' + day);
+  const reals = shuffle(LAKES.slice(), rnd), fakes = shuffle(FAKES.slice(), rnd);
   // 4 or 5 real names (40-50%), the rest fake, in random order
-  const nReal = Math.random() < 0.5 ? 4 : 5;
-  game = shuffle(Array.from({length: ROUNDS}, (_, k) => k < nReal ? {l: reals.pop()} : {fake: fakes.pop()}));
+  const nReal = rnd() < 0.5 ? 4 : 5;
+  game = shuffle(Array.from({length: ROUNDS}, (_, k) => k < nReal ? {l: reals.pop()} : {fake: fakes.pop()}), rnd);
   i = 0; score = 0; $('post').hidden = true;
+  $('ask').textContent = (practice ? 'Practice, random names. ' : `Today's lakes, ${nice(day)}. `) + 'Real Canadian lake, or made up?';
   $('play').style.display = ''; $('end').style.display = 'none';
   show();
 }
@@ -175,16 +184,29 @@ function next() { if (!done) return; if (++i < ROUNDS) show(); else end(); }
 
 function end() {
   $('play').style.display = 'none'; $('end').style.display = 'block';
-  let best = 0;
-  try { best = +localStorage.getItem('lakeRFBest') || 0; if (score > best) localStorage.setItem('lakeRFBest', score); } catch (e) {}
   $('total').textContent = `${score} of ${ROUNDS} right`;
-  $('best').textContent = score > best ? (best ? `New personal best (old best ${best}).` : 'Your first game on this device.') : `Your best on this device: ${best}.`;
+  $('best').textContent = practice ? "Practice round, so it doesn't go on the leaderboard." : 'Everyone gets these same names today. New lakes tomorrow.';
+  if (!practice) try { localStorage.setItem('lakeDay', JSON.stringify({day, score})); } catch (e) {}
   $('meta').textContent = `Final: ${score} of ${ROUNDS}`;
   $('rows').innerHTML = game.map(g => `<div class="row"><span>${g.l
       ? `<a href="https://geogratis.gc.ca/services/geoname/en/geonames/${esc(g.l[0])}.html">${esc(g.l[1])}</a>: real, ${esc(PROV[g.l[2]])}`
       : `${esc(g.fake)}: fake`}</span><span class="${g.right ? 'ok' : 'no'}">${g.right ? 'You got it' : 'You missed it'}</span></div>`).join('');
   $('again').focus();
-  onGameEnd(score);
+  if (!practice) onGameEnd(score);
+}
+
+// Already played today on this device: show that instead of replaying today's names.
+function playedToday() {
+  let rec = null;
+  try { rec = JSON.parse(localStorage.getItem('lakeDay')); } catch (e) {}
+  if (rec?.day !== today()) return false;
+  practice = false; day = rec.day; score = rec.score; game = [];
+  $('play').style.display = 'none'; $('end').style.display = 'block';
+  $('total').textContent = `You got ${rec.score} of ${ROUNDS} today`;
+  $('best').textContent = 'Everyone gets the same names each day. New lakes tomorrow. Practice with random names meanwhile.';
+  $('rows').textContent = '';
+  $('meta').textContent = nice(day);
+  return true;
 }
 
 $('btns').addEventListener('click', e => {
@@ -197,16 +219,20 @@ document.addEventListener('keydown', e => {
   const k = e.key.toLowerCase();
   if (k === 'r') answer(true); else if (k === 'f') answer(false);
 });
-$('again').addEventListener('click', start);
+$('again').addEventListener('click', () => start(true));
 $('copy').addEventListener('click', async () => {
-  const txt = `Lake Names, Eh? I got ${score}/${ROUNDS} right\n` + game.map(g => `${g.right ? 'Right' : 'Wrong'}: ${g.l ? g.l[1] + ' (real)' : g.fake + ' (fake)'}`).join('\n');
+  // no names in the shared text, so it doesn't give away today's answers
+  const txt = `Lake Names, Eh? ${practice ? 'practice round' : nice(day)}: ${score}/${ROUNDS}` + (game.length ? '\n' + game.map(g => g.right ? '✓' : '✗').join(' ') : '');
   try { await navigator.clipboard.writeText(txt); $('copy').textContent = 'Copied'; } catch (e) { $('copy').textContent = 'Copy blocked'; }
   setTimeout(() => $('copy').textContent = 'Copy score', 1800);
 });
 
-// Leaderboard. On the Claude page it uses Claude's shared db (names come from Claude accounts).
-// On GitHub Pages it uses Firebase when firebase-config.js is filled in (players type a name).
+// Today's leaderboard. One doc per player at scores/<id> holding {day, score, ...}: a new day's first game
+// replaces it, so the board is "docs where day == today". On the Claude page it uses Claude's shared db
+// (names from Claude accounts); on GitHub Pages it uses Firebase if firebase-config.js is filled in.
+// shortcut: a page left open past midnight keeps showing the earlier day's board until reloaded.
 let mode = null, me = null, user = null, lb = [], lbTimer, lbGen = 0, saveScore = null, lastScore = 0;
+const boardDay = today();
 const lbMsg = s => { $('lbmsg').textContent = s; };
 const saveMsg = s => { $('best').textContent += ' ' + s; };
 const fail = msg => () => { clearTimeout(lbTimer); lbMsg(msg); };
@@ -219,23 +245,23 @@ const ready = (async () => {
   try { await (mode === 'claude' ? claudeBoard() : firebaseBoard(cfg)); }
   catch (e) { saveScore = null; fail("Couldn't load the leaderboard. Your game still works.")(); }
 })();
+const already = o => `You've already posted today's score (${o.score}). Only your first game each day counts.`;
 
 async function claudeBoard() {
   let db;
   [db, user] = await Promise.all([claude.use('db'), claude.use('user')]);
   if (!db || !user) { clearTimeout(lbTimer); return lbMsg('Sign in to Claude to see and join the leaderboard.'); }
   me = await user.id();
-  db.collection('scores').orderBy('best', 'desc').limit(50).onSnapshot(s => {
+  db.collection('scores').where('day', '==', boardDay).limit(500).onSnapshot(s => {
     if (!s.metadata.fromCache) clearTimeout(lbTimer);
-    lb = s.docs.map(d => ({id: d.id, best: d.data().best, at: d.data().at}));
+    lb = s.docs.map(d => ({id: d.id, ...d.data()}));
     renderLb();
   }, fail("Couldn't load the leaderboard."));
-  saveScore = async s => {
+  saveScore = async (s, _name, d) => {
     const ref = db.doc('scores/' + me), snap = await ref.get();
-    const old = snap.exists && Number.isInteger(snap.data().best) && snap.data().best <= ROUNDS ? snap.data().best : -1;
-    if (s <= old) return `Your best on the leaderboard is still ${old}.`;
-    await ref.set({best: s, at: Date.now()});
-    return 'New best saved to the leaderboard.';
+    if (snap.exists && snap.data().day === d) return already(snap.data());
+    await ref.set({day: d, score: s, at: Date.now()});
+    return "Posted to today's leaderboard.";
   };
 }
 
@@ -243,38 +269,38 @@ async function firebaseBoard(cfg) {
   const V = 'https://www.gstatic.com/firebasejs/13.4.0/firebase-';
   const [{initializeApp}, {getAuth, signInAnonymously}, fs] = await Promise.all(['app', 'auth', 'firestore'].map(m => import(V + m + '.js')));
   const app = initializeApp(cfg), fdb = fs.getFirestore(app);
-  $('lbnote').textContent = 'Best game per player on each browser; ties go to whoever got there first. Names and scores you post can be seen by anyone with the link.';
-  fs.onSnapshot(fs.query(fs.collection(fdb, 'scores'), fs.orderBy('best', 'desc'), fs.limit(50)), s => {
+  $('lbnote').textContent = "Everyone plays the same names today; only your first game of the day counts (one entry per browser). Ties go to whoever finished first. Names and scores you post can be seen by anyone with the link.";
+  fs.onSnapshot(fs.query(fs.collection(fdb, 'scores'), fs.where('day', '==', boardDay), fs.limit(500)), s => {
     clearTimeout(lbTimer);
-    lb = s.docs.map(d => { const x = d.data(); return {id: d.id, name: x.name, best: x.best, at: x.at?.toMillis?.()}; });
+    lb = s.docs.map(d => { const x = d.data(); return {id: d.id, name: x.name, score: x.score, at: x.at?.toMillis?.()}; });
     renderLb();
   }, fail("Couldn't load the leaderboard."));
   me = (await signInAnonymously(getAuth(app))).user.uid;
   renderLb();
-  saveScore = async (s, name) => {
-    const ref = fs.doc(fdb, 'scores', me), snap = await fs.getDoc(ref), o = snap.exists() ? snap.data() : null;
-    const old = o && Number.isInteger(o.best) ? o.best : -1;
-    if (s <= old && o.name === name) return `Your best on the leaderboard is still ${old}.`;
-    // the rules refuse a lower best, so keep the old one when only the name changes
-    await fs.setDoc(ref, {name, best: Math.max(s, old), at: fs.serverTimestamp()});
-    return s > old ? 'New best posted to the leaderboard.' : `Name updated. Your best is still ${old}.`;
+  saveScore = async (s, name, d) => {
+    const ref = fs.doc(fdb, 'scores', me), snap = await fs.getDoc(ref);
+    if (snap.exists() && snap.data().day === d) return already(snap.data());
+    // firestore.rules also refuse a second post for the same day
+    await fs.setDoc(ref, {name, day: d, score: s, at: fs.serverTimestamp()});
+    return "Posted to today's leaderboard.";
   };
 }
 
 async function renderLb() {
   const gen = ++lbGen;
   // shared data is untrusted: keep only sane entries
-  const rows = lb.filter(r => Number.isInteger(r.best) && r.best >= 0 && r.best <= ROUNDS && (mode !== 'fb' || typeof r.name === 'string'))
-    .sort((a, b) => b.best - a.best || (+a.at || 0) - (+b.at || 0)).slice(0, 25);
+  const rows = lb.filter(r => Number.isInteger(r.score) && r.score >= 0 && r.score <= ROUNDS && (mode !== 'fb' || typeof r.name === 'string'))
+    .sort((a, b) => b.score - a.score || (+a.at || 0) - (+b.at || 0)).slice(0, 25);
   let ps = {};
   if (mode === 'claude') try { ps = await user.profiles(rows.map(r => r.id)); } catch (e) {}
   if (gen !== lbGen) return;
-  lbMsg(rows.length ? '' : 'No scores yet. Finish a game to be first on the board.');
-  $('lb').innerHTML = rows.map((r, k) => `<li class="${r.id === me ? 'me' : ''}"><span>${k+1}</span><span>${esc(mode === 'fb' ? r.name.slice(0, 24) : ps[r.id]?.name || 'Someone')}${r.id === me ? ' (you)' : ''}</span><b>${r.best} / ${ROUNDS}</b></li>`).join('');
+  lbMsg(rows.length ? '' : "No scores yet today. Finish today's game to be first on the board.");
+  $('lb').innerHTML = rows.map((r, k) => `<li class="${r.id === me ? 'me' : ''}"><span>${k+1}</span><span>${esc(mode === 'fb' ? r.name.slice(0, 24) : ps[r.id]?.name || 'Someone')}${r.id === me ? ' (you)' : ''}</span><b>${r.score} / ${ROUNDS}</b></li>`).join('');
 }
 
+let lastDay = '';
 async function onGameEnd(s) {
-  lastScore = s;
+  lastScore = s; lastDay = day;
   await ready;
   if (!saveScore) return;
   if (mode === 'claude') return post();
@@ -284,8 +310,8 @@ async function onGameEnd(s) {
 }
 
 async function post(name) {
-  try { saveMsg(await saveScore(lastScore, name)); }
-  catch (e) { saveMsg(e?.code === 'invalid_argument' ? 'You have view-only access, so your score was not saved.' : "Couldn't save your score. Try another game."); }
+  try { saveMsg(await saveScore(lastScore, name, lastDay)); }
+  catch (e) { saveMsg(e?.code === 'invalid_argument' ? 'You have view-only access, so your score was not saved.' : "Couldn't save your score."); }
 }
 
 $('post').addEventListener('submit', e => {
@@ -297,7 +323,7 @@ $('post').addEventListener('submit', e => {
   post(name);
 });
 
-start();
+if (!playedToday()) start(false);
 }
 </script>
 </body>

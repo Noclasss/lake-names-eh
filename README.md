@@ -1,6 +1,6 @@
 # Lake Names, Eh?
 
-Real Canadian lake or made up? Each game shows 10 names: some are real and oddly named, like Man Drowned Himself Lake or Stupid Lake, and some are invented. Pick Real or Fake. Real lakes are then pinned on a map of Canada.
+Real Canadian lake or made up? Each day everyone gets the same 10 names (4 or 5 real), and a new set starts at local midnight. Some are real and oddly named, like Man Drowned Himself Lake or Stupid Lake, and some are invented. Pick Real or Fake. Real lakes are then pinned on a map of Canada.
 
 Play: open `index.html`, or the GitHub Pages site for this repo.
 
@@ -29,4 +29,4 @@ The GitHub Pages copy can show a public leaderboard using Firebase:
 3. **Build > Firestore Database > Create database** (production mode), then paste `firestore.rules` into its **Rules** tab and publish.
 4. Copy the web app's config into `firebase-config.js` and push.
 
-Players type a name after each game to post it. Each browser has one entry, which only that browser can update. The rules allow only scores from 0 to 10 and names up to 24 characters, never lower a saved best, and block deleting entries. To remove an entry, delete it in the Firebase console. Anyone with the link can see the board, and a determined player could still post a fake score from a new browser.
+The board shows today only. Players type a name after the daily game to post it; practice games are not posted. Each browser has one entry, which only that browser can update, once per day. The rules allow only scores from 0 to 10, names up to 24 characters and a date close to today, and block deleting entries. To remove an entry, delete it in the Firebase console. Anyone with the link can see the board, and a determined player could still post a fake score from a new browser.
