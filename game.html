@@ -206,6 +206,7 @@ function playedToday() {
   $('best').textContent = 'Everyone gets the same names each day. New lakes tomorrow. Practice with random names meanwhile.';
   $('rows').textContent = '';
   $('meta').textContent = nice(day);
+  if (!rec.posted) onGameEnd(rec.score); // finished but never posted (reloaded, closed the tab, or the post failed)
   return true;
 }
 
@@ -310,7 +311,10 @@ async function onGameEnd(s) {
 }
 
 async function post(name) {
-  try { saveMsg(await saveScore(lastScore, name, lastDay)); }
+  try {
+    saveMsg(await saveScore(lastScore, name, lastDay));
+    try { localStorage.setItem('lakeDay', JSON.stringify({day: lastDay, score: lastScore, posted: true})); } catch (e) {}
+  }
   catch (e) { saveMsg(e?.code === 'invalid_argument' ? 'You have view-only access, so your score was not saved.' : "Couldn't save your score."); }
 }
 
